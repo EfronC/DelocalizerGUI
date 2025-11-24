@@ -1,0 +1,33 @@
+{
+	"delocalize_file": "lorem.json",
+	"names_file": "ipsum.json",
+	"honorifics_file": "honor.json",
+	"jobs": [
+		{
+			"engfile": {
+				"name": "test.mkv",
+				"index": 2
+			},
+			"rawfile": {
+				"name": "test.ass",
+				"index": 1
+			},
+			"japanese": true,
+			"shift": 0.0,
+			"threshold": 0
+		},
+		{
+			"engfile": {
+				"name": "test.mkv",
+				"index": 2
+			},
+			"rawfile": {
+				"name": "test.ass",
+				"index": 1
+			},
+			"japanese": true,
+			"shift": 1,
+			"threshold": 1000
+		}
+	]
+}
