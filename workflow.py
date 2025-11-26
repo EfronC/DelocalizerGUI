@@ -18,7 +18,8 @@ def transform_string(s: str) -> str:
 
 def extract_english(f: str, idx: int):
 	merger.set_file(f)
-	fname = transform_string(f)
+	fname = f.split(os.sep)[-1]
+	fname = transform_string(fname)
 	ext = ".txt"
 
 	if idx>-1:
@@ -36,7 +37,8 @@ def extract_english(f: str, idx: int):
 
 def extract_reference(f: str, idx: int):
 	merger.set_file(f)
-	fname = transform_string(f)
+	fname = f.split(os.sep)[-1]
+	fname = transform_string(fname)
 	ext = ".txt"
 
 	if idx>-1:

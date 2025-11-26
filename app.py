@@ -7,8 +7,15 @@ from Modules import (
     CardBody,
     CollapsibleList,
     GeneralSettings,
+    LogOutput
 )
 import os
+from datetime import datetime
+import time
+from queue import Queue
+import threading
+from jobs import selector
+from constants import JOB_TYPES
 
 ctk.set_appearance_mode("System")
 ctk.set_default_color_theme("blue")
@@ -20,8 +27,6 @@ def load_jobs(file: str = "./jobs.json"):
 
 
 
-
-
 # ======================================================
 #   MAIN APPLICATION
 # ======================================================
@@ -29,7 +34,20 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
 
+        if not os.path.exists("./logs/"):
+            os.makedirs("./logs/")
+
         self.cards = []
+        self.job_state = "idle"
+        self.jobs = []
+
+        # Logs
+        self.log_queue = Queue()
+        self.progress_queue = Queue()
+        self.stop_event = threading.Event()
+        self.worker_thread = None
+        self.pause_event = threading.Event()
+        self.pause_event.set()  # allow execution initially
 
         self.title("Delocalizer GUI")
         self.geometry("700x600")
@@ -74,16 +92,29 @@ class App(ctk.CTk):
         row3.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         row3.grid_columnconfigure((0, 1, 2, 3), weight=1)
 
-        ctk.CTkButton(row3, text="Load").grid(row=0, column=0, padx=5)
-        ctk.CTkButton(row3, text="Start", command=self.start_process).grid(row=0, column=1, padx=5)
-        ctk.CTkButton(row3, text="Pause", state="disabled").grid(row=0, column=2, padx=5)
-        ctk.CTkButton(row3, text="Cancel", state="disabled").grid(row=0, column=3, padx=5)
+        self.start_button = ctk.CTkButton(row3, text="Start", command=self.initialize_process)
+        self.start_button.grid(row=0, column=0, padx=5)
+
+        self.run_button = ctk.CTkButton(row3, text="Run")
+        self.run_button.grid(row=0, column=1, padx=5)
+
+        self.playpause_button = ctk.CTkButton(row3, text="Pause", command=self.playpause_job, state="disabled")
+        self.playpause_button.grid(row=0, column=2, padx=5)
+
+        self.cancel_button = ctk.CTkButton(row3, text="Cancel", command=self.cancel_process, state="disabled")
+        self.cancel_button.grid(row=0, column=3, padx=5)
+
+        self.set_job_state("idle")
 
         # ================== Progress Bar ==================
         self.progress_bar = ctk.CTkProgressBar(parent)
         self.progress_bar.grid(row=3, column=0, sticky="ew", pady=(0, 10))
         self.progress_bar.set(0)  # start empty
         self.hide_progress()
+
+        # check the queue every 100ms
+        self.after(100, self.process_log_queue)
+        self.after(100, self.process_progress_queue)
 
         # ================== Row 4 (Scrollable Output) ==================
         self.scroll_area = ctk.CTkScrollableFrame(parent)
@@ -115,8 +146,120 @@ class App(ctk.CTk):
             # widget.add_row("Row 3")
 
     # =====================================================
+    #   JOBS
+    # =====================================================
+
+    def start_process(self, work):
+        self.show_progress()
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.send_log("⚠ A process is already running", "warning")
+            return
+
+        self.stop_event.clear()
+        self.progress_bar.set(0)
+
+        self.set_job_state("running")
+        self.send_log("Job set to RUNNING", "info")
+
+        self.worker_thread = threading.Thread(
+            target=self.run_worker_safe,
+            daemon=True,
+            args=(work,)
+        )
+
+        self.worker_thread.start()
+
+    def run_worker_safe(self, work):
+        try:
+            selector(
+                work,
+                self.send_log,
+                self.send_progress,
+                self.stop_event,
+                self.pause_event
+            )
+
+            if self.stop_event.is_set():
+                self.set_job_state("cancelled")
+            else:
+                self.set_job_state("finished")
+
+        except Exception as e:
+            self.send_log(str(e), "error")
+            self.set_job_state("error")
+
+    def cancel_process(self):
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.cancel_button.configure(state="disabled")
+            self.stop_event.set()
+            self.send_log("🛑 Cancelling job...", "warning")
+
+    def set_job_state(self, state):
+        self.job_state = state
+
+        if state == "idle":
+            self.run_button.configure(state="normal")
+            self.cancel_button.configure(state="disabled")
+            self.playpause_button.configure(state="disabled")
+        elif state == "running":
+            self.run_button.configure(state="disabled")
+            self.cancel_button.configure(state="normal")
+            self.playpause_button.configure(state="normal", text="Pause")
+        elif state == "paused":
+            self.run_button.configure(state="disabled")
+            self.cancel_button.configure(state="normal")
+            self.playpause_button.configure(state="normal", text="Continue")
+        else:  # cancelled | finished | error
+            self.run_button.configure(state="normal")
+            self.cancel_button.configure(state="disabled")
+            self.playpause_button.configure(state="disabled")
+
+    def playpause_job(self):
+        if self.job_state == "running":
+            self.pause_event.clear()
+            self.set_job_state("paused")
+            self.send_log("⏸ Job paused", "warning")
+        elif self.job_state == "paused":
+            self.pause_event.set()
+            self.set_job_state("running")
+            self.send_log("▶ Job resumed", "info")
+        else:
+            pass
+
+    # Logs
+
+    def process_log_queue(self):
+        if not self.winfo_exists():
+            return
+
+        while not self.log_queue.empty():
+            message, level = self.log_queue.get()
+            self.log.append(message, level=level, timestamp=True)
+
+        self.after(100, self.process_log_queue)
+
+    def process_progress_queue(self):
+        while not self.progress_queue.empty():
+            value = self.progress_queue.get()
+            self.progress_bar.set(value)
+
+        self.after(100, self.process_progress_queue)
+
+    def send_log(self, message, level="info"):
+        self.log_queue.put((message, level))
+
+    def send_progress(self, value):
+        self.progress_queue.put(value)
+
+    # =====================================================
     #   Utils
     # =====================================================
+    def create_log_area(self):
+        self.clear_scroll_area()
+        self.log = LogOutput(self.scroll_area, scrollable_parent=self.scroll_area)
+        self.log.pack(fill="both", expand=True)
+        self.log.append("Starting...", level="info")
+
     def show_progress(self):
         self.progress_bar.grid()
 
@@ -164,6 +307,7 @@ class App(ctk.CTk):
         return None
 
     def load_json(self, path):
+        self.hide_progress()
         self.clear_scroll_area()
         json_file = load_jobs(path)
         
@@ -182,9 +326,10 @@ class App(ctk.CTk):
             card_body.load_content(card, eng_index, ref_index)
 
     def load_mkv(self, path):
+        self.hide_progress()
         self.clear_scroll_area()
         mkv_data = get_mkv_data(path)
-        card = Card.from_dict({"english_file": mkv_data["filename"], "eng_sub_options": mkv_data["subs"]})
+        card = Card.from_dict({"english_file": mkv_data["filepath"], "eng_sub_options": mkv_data["subs"]})
 
         card_body = self.add_card(mkv_data["filename"])
         card_body.load_eng_content(card)
@@ -196,9 +341,34 @@ class App(ctk.CTk):
         self.scroll_area._parent_canvas.yview_moveto(0)
         self.cards = []
 
-    def start_process(self):
+    def initialize_process(self):
+        # Init variables
+        self.jobs = []
+        ts = round(time.time()*1000)
+
+        # Save jobs
         for i in self.cards:
-            print(i.fetch_values())
+            self.jobs.append(i.fetch_values())
+
+        honorifics = self.general_settings.get_honorifics_field()
+        delocalize = self.general_settings.get_delocalize_field()
+        names = self.general_settings.get_names_field()
+        job_type = self.general_settings.get_job_type()
+
+        work = {
+            "key": str(ts),
+            "job_type": JOB_TYPES[job_type],
+            "honorifics": honorifics,
+            "delocalizer": delocalize,
+            "names": names,
+            "jobs": self.jobs
+        }
+
+        with open(f"./logs/{ts}.json", 'w', encoding="utf8") as output:
+            json.dump(work, output, ensure_ascii=False)
+
+        self.create_log_area()
+        self.start_process(work)
 
     # =====================================================
     #   Actions

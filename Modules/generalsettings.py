@@ -15,9 +15,9 @@ class GeneralSettings(ctk.CTkFrame):
 
         self.radio_var = ctk.StringVar(value="1")
 
-        ctk.CTkRadioButton(self.job_type, text="Delocalize", variable=self.radio_var, value="1").grid(row=0, column=0)
+        ctk.CTkRadioButton(self.job_type, text="Full", variable=self.radio_var, value="1").grid(row=0, column=0)
         ctk.CTkRadioButton(self.job_type, text="Honorify", variable=self.radio_var, value="2").grid(row=0, column=1)
-        ctk.CTkRadioButton(self.job_type, text="Full", variable=self.radio_var, value="3").grid(row=0, column=2)
+        ctk.CTkRadioButton(self.job_type, text="Delocalize", variable=self.radio_var, value="3").grid(row=0, column=2)
 
         # ======================================================
         #   Honorifics
@@ -84,3 +84,15 @@ class GeneralSettings(ctk.CTkFrame):
         if filepath:
             self.names_entry.delete(0, "end")
             self.names_entry.insert(0, filepath)
+
+    def get_honorifics_field(self):
+        return self.honorifics_entry.get()
+
+    def get_delocalize_field(self):
+        return self.delocalize_entry.get()
+
+    def get_names_field(self):
+        return self.names_entry.get()
+
+    def get_job_type(self):
+        return self.radio_var.get()
