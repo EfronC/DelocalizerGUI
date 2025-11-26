@@ -1,0 +1,16 @@
+appdirs==1.4.4
+certifi==2025.11.12
+charset-normalizer==3.4.4
+customtkinter==5.2.2
+darkdetect==0.8.0
+delocalizer==0.5
+idna==3.11
+modify_subs==0.5.2
+packaging==25.0
+PySide2==5.15.2.1
+pysubs2==1.8.0
+python-dotenv==1.2.1
+requests==2.32.5
+shiboken2==5.15.2.1
+subdeloc-tools==0.9.12
+urllib3==2.5.0
